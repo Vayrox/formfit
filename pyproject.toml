@@ -1,0 +1,22 @@
+[project]
+name = "paddleup-formfit"
+version = "1.0.0"
+description = "FormFit: a pickleball paddle holder fitted to one hand from its 3D scan (parametric CAD, Bambu Studio 3MF out)"
+readme = "README.md"
+requires-python = ">=3.13"
+# the versions it was tested with (uv.lock pins them exactly)
+dependencies = [
+    "numpy>=2.5",
+    "scipy>=1.18",
+    "trimesh>=5.2",
+    "manifold3d>=3.5",
+    "scikit-image>=0.26",
+]
+
+[project.optional-dependencies]
+# only for the heightfield plot of `python cad/hand.py`
+plots = ["matplotlib>=3.11"]
+
+[tool.uv]
+# a folder of scripts, not a package to install
+package = false

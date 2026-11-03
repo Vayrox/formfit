@@ -1,0 +1,2 @@
+# text files are stored with LF in git and checked out with each system's own line ends
+* text=auto

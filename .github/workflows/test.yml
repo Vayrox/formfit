@@ -1,0 +1,52 @@
+# Builds three cradles from made-up hands on Windows and macOS: a left hand with an open forearm (mm), a right hand
+# cut flat at the wrist (metres, forearm from a tape measure), and a left hand closed by a flat cut on the forearm
+# (cm). The 3MFs are kept as artifacts of the run.
+name: test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  demo-hands:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash               # stops at the first failing command, on Windows too
+    env:
+      # what an installed Bambu Studio would provide: its filament and process presets
+      BAMBU_PROFILES: ${{ github.workspace }}/bambu/resources/profiles/BBL
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: bambulab/BambuStudio
+          ref: v02.08.04.61
+          path: bambu
+          sparse-checkout: |
+            resources/profiles/BBL.json
+            resources/profiles/BBL/filament
+            resources/profiles/BBL/process
+          sparse-checkout-cone-mode: false
+      - uses: astral-sh/setup-uv@v10.3.3
+      - name: Left hand with forearm
+        run: |
+          uv run examples/demo_hand.py demo_left.stl
+          uv run cad/formfit.py demo_left.stl --side left --name demo_left
+      - name: Right hand cut at the wrist, in metres
+        run: |
+          uv run examples/demo_hand.py demo_right.stl --side right --cut --unit m
+          uv run cad/formfit.py demo_right.stl --side right --forearm 175 --name demo_right
+      - name: Left hand cut flat on the forearm, in cm
+        run: |
+          uv run examples/demo_hand.py demo_closed.stl --cut -120 --unit cm
+          uv run cad/formfit.py demo_closed.stl --side left --name demo_closed
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cradles-${{ matrix.os }}
+          path: hands/*/*.3mf
