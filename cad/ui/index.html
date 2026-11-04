@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FormFit</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232f6c9f'/%3E%3Cpath d='M8 19c0-5 3.5-9 8-9s8 4 8 9' fill='none' stroke='white' stroke-width='3.2' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/ui/style.css">
+<script type="importmap">
+{"imports": {"three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+             "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+<script type="module" src="/ui/app.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8"/><path d="M8 19c0-5 3.5-9 8-9s8 4 8 9"/></svg>
+    <div>
+      <div class="title">FormFit</div>
+      <div class="sub">A pickleball paddle holder shaped from a 3D scan of your hand</div>
+    </div>
+  </div>
+  <label class="earlier" id="earlier-box" hidden>
+    <span>Open a cradle</span>
+    <select id="earlier"></select>
+  </label>
+</header>
+
+<div class="banner" id="nokey" hidden>
+  This page has no key. Start FormFit with <b>FormFit.bat</b> (Windows) or <b>FormFit.command</b> (macOS): it opens
+  the page with its key.
+</div>
+
+<main>
+  <section class="panel">
+    <div class="card" id="card-scan">
+      <h2><span class="num">1</span>Scan</h2>
+      <label class="drop" id="drop">
+        <input type="file" id="file" accept=".stl,.obj,.ply,.glb,.zip" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-4.5 4.5M12 4l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg>
+        <span class="drop-main">Drop the hand scan here</span>
+        <span class="drop-sub">STL, OBJ, PLY or GLB, or the ZIP from your scanner app. Or click to choose a file.</span>
+      </label>
+      <div class="status" id="scan-status" role="status" aria-live="polite" hidden></div>
+      <dl class="facts" id="scan-facts" hidden></dl>
+    </div>
+
+    <div class="card" id="card-settings">
+      <h2><span class="num">2</span>Settings</h2>
+      <div class="field">
+        <div class="label">Which hand is in the scan?</div>
+        <div class="seg" id="side">
+          <button type="button" data-side="left">Left hand</button>
+          <button type="button" data-side="right">Right hand</button>
+        </div>
+        <div class="hint" id="side-hint">Drop a scan first.</div>
+      </div>
+      <div class="field">
+        <label class="label" for="name">Name</label>
+        <input id="name" type="text" maxlength="60" spellcheck="false" placeholder="e.g. alex">
+        <div class="hint">Names the folder and the print files.</div>
+      </div>
+      <details class="more" id="measure">
+        <summary>Measurements <span class="opt">optional</span></summary>
+        <div class="field">
+          <label class="label" for="wrist">Wrist width, mm</label>
+          <input id="wrist" type="number" min="20" max="150" step="0.1" inputmode="decimal">
+          <div class="hint" id="wrist-hint">Caliper across the wrist at its narrowest point, from the thumb side to the
+            little-finger side. Only needed if it differs from the scan by more than 1 mm: the scan is then scaled
+            to it.</div>
+        </div>
+        <div class="field" id="forearm-field">
+          <label class="label" for="forearm">Forearm, mm round</label>
+          <input id="forearm" type="number" min="80" max="600" step="1" inputmode="decimal">
+          <div class="hint">Tape measure round the forearm, 6 cm above the wrist's narrowest point. Helps when the
+            scan has little or no forearm.</div>
+        </div>
+      </details>
+    </div>
+
+    <div class="card" id="card-build">
+      <h2><span class="num">3</span>Build</h2>
+      <button type="button" class="primary wide" id="build" disabled>Build the cradle</button>
+      <ol class="steps" id="steps" hidden></ol>
+      <div class="status" id="build-status" role="status" aria-live="polite" hidden></div>
+      <details class="log" id="log-box" hidden>
+        <summary>Details</summary>
+        <pre id="log"></pre>
+      </details>
+    </div>
+
+    <div class="card" id="card-result" hidden>
+      <h2><span class="num">4</span>Print <span class="which" id="result-name"></span></h2>
+      <ul class="checks" id="checks"></ul>
+      <div class="buttons">
+        <button type="button" class="primary" data-open="pla">Open PLA project</button>
+        <button type="button" data-open="petg">Open PETG project</button>
+        <button type="button" class="ghost" data-open="folder">Show folder</button>
+      </div>
+      <ol class="plates">
+        <li><b>Plate 1</b> cradle shell, PLA or PETG, tree supports</li>
+        <li><b>Plate 2</b> mount, rings, cap, knob and screws</li>
+        <li><b>Plate 3</b> liner, TPU 95A from the external spool</li>
+      </ol>
+      <div class="status" id="open-status" role="status" aria-live="polite" hidden></div>
+    </div>
+  </section>
+
+  <section class="viewer" id="viewer">
+    <div class="stage" id="stage"></div>
+    <div class="empty" id="viewer-empty">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M10 40c0-12 9.5-22 22-22s22 10 22 22"/><path d="M20 40c0-6.6 5.4-12 12-12s12 5.4 12 12"/></svg>
+      <p>Your cradle appears here in 3D once it is built.</p>
+    </div>
+    <div class="loading" id="viewer-loading" hidden></div>
+    <div class="tip" id="viewer-tip" hidden>Drag to turn · scroll to zoom · right-drag to move · double-click to reset</div>
+    <div class="bar" id="viewer-bar" hidden>
+      <div class="toggles">
+        <label><input type="checkbox" data-show="hand" checked><i class="dot hand"></i>Hand</label>
+        <label><input type="checkbox" data-show="cradle" checked><i class="dot cradle"></i>Cradle</label>
+        <label><input type="checkbox" data-show="mount" checked><i class="dot mount"></i>Mount and paddle</label>
+      </div>
+      <div class="angle">
+        <span class="lbl">Joint</span>
+        <span class="end">thumb</span>
+        <input type="range" id="angle" min="-45" max="45" step="15" value="0" aria-label="Joint angle">
+        <span class="end">little finger</span>
+        <output id="angle-out">0°</output>
+      </div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

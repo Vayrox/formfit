@@ -39,7 +39,42 @@ If the thumb stands off the palm, the shell also gets a padded thumb rest.
 
 ## Install (once)
 
-1. **Install uv.** It fetches Python and the libraries the generator needs. Open a terminal and paste one line.
+**Download this repository.** Click **Code → Download ZIP** at the top of this page and unpack it, or use
+`git clone`.
+
+That is all the app needs. On its first start it installs [uv](https://docs.astral.sh/uv/), which fetches Python and
+the libraries the generator uses.
+
+## Make a cradle with the app
+
+Double-click **`FormFit.bat`** (Windows) or **`FormFit.command`** (macOS) in the unpacked folder. A window opens, and
+then the FormFit page opens in your browser. The page runs on your computer only. Keep the window open while you use
+the page, and close it to stop FormFit. The first start downloads about 70 MB and takes a minute or two.
+
+On macOS, the first double-click may say the file can't be opened because it comes from the internet. Right-click it,
+choose **Open**, then confirm with **Open**.
+
+![The FormFit page: the scan's facts and the settings on the left, the built cradle in 3D on the right](docs/app.png)
+
+1. **Drop the scan on the page.** STL, OBJ, PLY or GLB, or the ZIP your scanner app exported. The page reads it in a
+   few seconds and shows its units, the wrist, and how much forearm it has.
+2. **Check the hand.** The page suggests left or right from the way the relaxed fingers curl. If the scan has little
+   or no forearm, add a tape measurement under **Measurements**.
+3. **Name the cradle and build it.** A build takes about 2 minutes.
+4. **Look at it.** Turn the cradle in 3D, hide the hand, and try the joint angles. The checks below the build show the
+   room for the hand strap and how the fingers clear the paddle.
+5. **Check the scale.** Measure across the wrist at its narrowest point with a caliper, from the thumb side to the
+   little-finger side. It should match the width in the checks within 1 mm. If it does not, enter your measurement
+   under **Measurements** and build again.
+6. **Print.** **Open PLA project** or **Open PETG project** opens the file in Bambu Studio, or in whichever app opens
+   3MF files on your computer. See [Print](#print) for the plates.
+
+Scans you drop are copied to `scans/`, and each cradle is saved in `hands/NAME`, the same as from the terminal.
+Earlier cradles open again from the list at the top of the page.
+
+## Make a cradle from the terminal
+
+1. **Install uv**, unless the app already did. Open a terminal and paste one line.
    - Windows (PowerShell):
      ```powershell
      powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
@@ -50,12 +85,9 @@ If the thumb stands off the palm, the shell also gets a padded thumb rest.
      ```
 
    Then close the terminal and open a new one.
-2. **Download this repository.** Click **Code → Download ZIP** at the top of this page and unpack it, or use
-   `git clone`.
-3. **Open a terminal in the unpacked folder.** Type `cd` and a space, drag the folder onto the terminal window, then
+2. **Open a terminal in the unpacked folder.** Type `cd` and a space, drag the folder onto the terminal window, then
    press Enter.
-
-## Make a cradle
+3. **Run the generator.**
 
 ```bash
 uv run cad/formfit.py path/to/hand.stl --side right --name alex
@@ -118,7 +150,10 @@ flat cut at the wrist.
    close the relaxed fingers come to the paddle. Fingers that hang below the paddle's top rest on its face at 0°;
    the report then says from which joint angle they clear it.
 
-Everything it decided is saved in `hands/NAME/profile.json`.
+Everything it decided is saved in `hands/NAME/profile.json`, and what it checked in `hands/NAME/report.json`. The
+scan itself, moved into the cradle's frame, is in `hands/NAME/work/asm/hand.stl`, next to the parts, for renders.
+`hands/NAME/work/preview` holds light copies of it all for the app's 3D view, with a quarter to a third of the
+triangles, so the view turns smoothly even where the browser draws without the graphics card.
 
 ## Print
 
@@ -199,7 +234,9 @@ PADDLEUP_HAND=hands/alex/profile.json uv run cad/make_3mf.py pla
 
 Every push builds three cradles from made-up hands on Windows and macOS (`.github/workflows/test.yml`): a left hand
 with an open forearm, a right hand cut flat at the wrist (in metres), and a left hand closed by a flat cut on the
-forearm (in cm).
+forearm (in cm). Then `uv run cad/app.py --check demo_left.stl` starts the app without a browser: it loads the page,
+checks that the server refuses requests without the page's key, drops a scan on it, and opens the three cradles'
+3D previews.
 
 ## License
 

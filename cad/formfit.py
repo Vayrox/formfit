@@ -22,6 +22,7 @@ import argparse
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import time
@@ -36,6 +37,7 @@ ROOT = CAD.parent
 sys.path.insert(0, str(CAD))
 
 import hand as Hd       # noqa: E402  (pure functions only here: params is the default hand's in this process)
+import meshlib as M     # noqa: E402
 import params as P      # noqa: E402
 
 OPEN_END = 150.0        # an open boundary this long is where the scan stops on the forearm (hand 2's: 910 mm)
@@ -43,6 +45,12 @@ CAP_AREA = 400.0        # a flat facet this big across the hand's axis is a cut 
 FOREARM_AT = -60.0      # where --forearm is measured: 60 mm behind the wrist's narrowest point
 X_END_MAX = 150.0       # 245 mm from the forearm's end (-FOREARM_LEN): the longest shell that fits the 256 mm bed
 ANGLES = range(-45, 46, 15)     # rosette angles the mount is set to (assemble.check tries the same)
+SIDE_DROP = 12.0        # fingertips this far on the back's side of the palm: the scan is probably the other hand
+# the app's 3D view gets light copies, so it stays smooth on software graphics too: a browser without the graphics
+# card drew the brief's cradle at 70 ms a frame with all its 1.9 million triangles, at 20 ms with these 0.48 million
+PREVIEW_TOL = 0.02      # mm the printed parts' copies may stray (Manifold.simplify: a shell 550k -> 144k triangles)
+PREVIEW_SCAN = (100_000, 1.0)   # a scan with more triangles than this is thinned on a grid this many mm wide
+PREVIEW_CREASE = (30, 60)       # degrees between two faces up to which the view shades smoothly: parts, scan
 
 
 # ---------------- stage 1: the scan ----------------
@@ -205,7 +213,7 @@ def analyse(scan, side, scale=None, forearm=None):
         growth, drop = P.FOREARM_GROWTH * k, P.FOREARM_DROP * k
         notes["forearm_model"] = f"x{k:.2f} for the measured {forearm:.0f} mm (unscaled: {model_tape(sec, 1.0):.0f})"
         if k > 1.8:
-            notes["warning"] = "the forearm measure is far above what this wrist suggests: measure again 60 mm up"
+            notes["warnings"] = ["the forearm measure is far above what this wrist suggests: measure again 60 mm up"]
     else:
         notes["forearm_model"] = f"unscaled, tape {model_tape(sec, 1.0):.0f} mm at {FOREARM_AT:.0f} (no --forearm)"
     # the thumb in the final frame (left-hand convention): where it leaves the palm, the web, where it ends
@@ -232,7 +240,16 @@ def analyse(scan, side, scale=None, forearm=None):
                    thumb=[round(x_root - 15.0, 1), round(x_tip - 10.0, 1), round(float(y_web), 1)])
     if frame == "arm" and kind == "cap":
         profile["proximal"] = np.round(end, 4).tolist()
-    notes.update(hand_length=round(x_max, 1), thumb_root=round(float(x_root), 1), thumb_tip=round(float(x_tip), 1))
+    # relaxed fingers curl toward the palm. Fingertips on the back's side of the palm's middle mean the scan is the
+    # other hand: --side set the back of the hand on the palm (a flat hand says nothing either way)
+    drop = (palm[:, 1].max() + palm[:, 1].min()) / 2 - float(np.median(V[V[:, 0] > x_max - 25.0, 2]))
+    notes.update(hand_length=round(x_max, 1), thumb_root=round(float(x_root), 1), thumb_tip=round(float(x_tip), 1),
+                 fingertip_drop=round(drop, 1))
+    if drop < -SIDE_DROP:
+        other = "right" if side == "left" else "left"
+        notes.setdefault("warnings", []).append(
+            f"the fingertips bend {-drop:.0f} mm toward the back of the hand, as if this were a {other} hand: "
+            f"relaxed fingers curl toward the palm. Check --side")
     return profile, notes
 
 
@@ -362,6 +379,8 @@ def main():
         profile, notes = analyse(scan, a.side, notes["unit_scale"] * a.wrist / notes["wrist_width"], a.forearm)
     print("scan:", json.dumps(notes))
     print("profile (stage 1):", json.dumps(profile))
+    for w in notes.get("warnings", []):
+        print("warning:", w)
     if a.analyse:
         return
     from make_3mf import bambu_profiles
@@ -386,18 +405,123 @@ def main():
     print(out.strip())
     if code:
         sys.exit("assemble.py failed")
+    hit = re.search(r"^collisions \(.*?\): (.*)$", out, re.M)
     for extra in ((), ("pla",)):
         code, out = run("make_3mf.py", path, *extra)
         print(out.strip())
         if code:
             sys.exit("make_3mf.py failed")
     shift = found["z_rosette"] - profile["z_rosette"]          # the build loop may have lowered the joint since
-    print(f"\ndone in {(time.time() - t0) / 60:.1f} min:\n"
+    checks = dict(strap=strap_note(found["strap_path_low"], profile["z_rosette"]),
+                  fingers=finger_note(found["paddle_room"], shift),
+                  scale=f"the scan's wrist is {notes['wrist_width']} mm wide at its narrowest point. A caliper across "
+                        f"yours should read the same within 1 mm; if not, run again with --wrist <your caliper width>")
+    report = dict(name=name, side=a.side, scan=str(scan), built=time.strftime("%Y-%m-%d %H:%M"),
+                  minutes=round((time.time() - t0) / 60, 1),
+                  files=dict(petg=f"paddleup_{name}.3mf", pla=f"paddleup_{name}_pla.3mf"),
+                  collisions=hit.group(1) if hit else None, checks=checks, scan_notes=notes, stage2=found,
+                  z_rosette=profile["z_rosette"], pivot=[P.PIVOT[0], -P.PIVOT[1] if a.side == "right" else P.PIVOT[1]],
+                  preview=save_preview(scan, profile, d, a.side))
+    (d / "report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
+    print(f"\ndone in {report['minutes']:.1f} min:\n"
           f"  {d / f'paddleup_{name}.3mf'}  (PETG + TPU 95A)\n  {d / f'paddleup_{name}_pla.3mf'}  (PLA + TPU 95A)\n"
-          f"hand strap: {strap_note(found['strap_path_low'], profile['z_rosette'])}\n"
-          f"{finger_note(found['paddle_room'], shift)}\n"
-          f"scale check: the scan's wrist is {notes['wrist_width']} mm wide at its narrowest point. A caliper across "
-          f"yours should read the same within 1 mm; if not, run again with --wrist <your caliper width>")
+          f"hand strap: {checks['strap']}\n{checks['fingers']}\nscale check: {checks['scale']}")
+
+
+def save_preview(scan, profile, d, side):
+    """The scan in the cradle's frame next to the parts (work/asm/hand.stl), for renders, and light copies of it all
+    for the app's 3D view: work/preview/*.glb, with normals that shade smoothly across faces and keep the edges
+    sharp. Returns those relative to d. For a right hand they hold the mount set's mirrored copies: the cradle is
+    mirrored back, the parts' print sources are not."""
+    work = Path(profile["work"])
+    asm, out = work / "asm", work / "preview"
+    out.mkdir(exist_ok=True)
+    f = np.load(work / "fields.npz")
+    hand, _ = read_scan(scan, profile["scale"])
+    hand = in_frame(hand, f["origin"], f["R"], False)
+    hand.export(asm / "hand.stl")
+    meshes = dict(hand=thin_scan(hand, PREVIEW_SCAN[1]) if len(hand.faces) > PREVIEW_SCAN[0] else hand)
+    view = "_view" if side == "right" else ""
+    src = dict(shell="shell.stl", liner="liner.stl", ring_cradle="ring_cradle.stl",
+               **{k: f"{k}_0{view}.stl" for k in ("mount", "ring", "cap", "knob", "screws", "paddle")})
+    for k, name in src.items():
+        if not (asm / name).exists():
+            continue
+        t = trimesh.load(asm / name, force="mesh")
+        if k == "ring_cradle" and view:
+            t.apply_transform(np.diag([1.0, -1.0, 1.0, 1.0]))      # like the mount set's _view copies (faces stay outward)
+        try:
+            t = M.to_trimesh(M.from_trimesh(t).simplify(PREVIEW_TOL))
+        except RuntimeError:
+            pass                                    # not a closed solid: shown as it is
+        meshes[k] = t
+    files = {}
+    for k, t in meshes.items():
+        V, F, N = corner_normals(t.vertices, t.faces, PREVIEW_CREASE[k == "hand"])
+        trimesh.Trimesh(V, F, vertex_normals=N, process=False).export(out / f"{k}.glb", include_normals=True)
+        files[k] = (out / f"{k}.glb").relative_to(d).as_posix()
+    return files
+
+
+def corner_normals(V, F, crease):
+    """Vertices, faces and normals that shade a mesh smoothly across faces less than `crease` degrees apart and keep
+    sharper edges sharp. A corner's normal is the mean of the faces around its point that lie within `crease` of the
+    corner's own face, weighted by their area: a thinned part's long faces over a flat stretch then shade it evenly,
+    where weighting them by angle (as most tools do) streaks it."""
+    pts, pid = np.unique(np.asarray(V, float), axis=0, return_inverse=True)    # a scan repeats points at texture seams
+    F = pid.ravel()[np.asarray(F)]
+    a2 = np.cross(pts[F[:, 1]] - pts[F[:, 0]], pts[F[:, 2]] - pts[F[:, 0]])     # normal x twice the area
+    unit = a2 / np.maximum(np.linalg.norm(a2, axis=1), 1e-12)[:, None]
+    # the faces around each corner's point
+    cv = F.ravel()
+    order = np.argsort(cv, kind="stable")
+    start = np.searchsorted(cv[order], np.arange(len(pts) + 1))
+    count = start[cv + 1] - start[cv]
+    corner = np.repeat(np.arange(len(cv)), count)
+    face = order[np.arange(count.sum()) - np.repeat(np.cumsum(count) - count, count) + np.repeat(start[cv], count)] // 3
+    ok = (unit[face] * unit[corner // 3]).sum(1) > math.cos(math.radians(crease))
+    N = np.stack([np.bincount(corner[ok], a2[face[ok], i], len(cv)) for i in range(3)], 1)
+    N /= np.maximum(np.linalg.norm(N, axis=1), 1e-12)[:, None]
+    # corners on the same point with the same normal are one vertex again
+    _, first, inv = np.unique(np.c_[cv, np.round(N * 1e4).astype(np.int64)], axis=0, return_index=True,
+                              return_inverse=True)
+    return pts[cv[first]], inv.reshape(-1, 3), N[first]
+
+
+def thin_scan(mesh, h):
+    """A scan with fewer triangles: its vertices merged on an h grid, each cell's one vertex where the planes of its
+    faces meet best (vertex clustering with quadrics). Keeps the shape to well under h on a hand. Vertices in a cell
+    that face away from the others keep a vertex of their own: two sheets of the scan close together (a slit at the
+    wrist of the brief's scan) would otherwise fold into dark specks."""
+    V, F = np.asarray(mesh.vertices), np.asarray(mesh.faces)
+    c = np.floor((V - V.min(0)) / h).astype(np.int64)
+    dims = c.max(0) + 1
+    _, cell = np.unique((c[:, 0] * dims[1] + c[:, 1]) * dims[2] + c[:, 2], return_inverse=True)
+    cell = cell.ravel()
+    vn = mesh.vertex_normals
+    facing = np.stack([np.bincount(cell, vn[:, i]) for i in range(3)], 1)
+    cells, vid = np.unique(cell * 2 + ((vn * facing[cell]).sum(1) < 0), return_inverse=True)
+    vid = vid.ravel()
+    n = len(cells)
+    mean = np.stack([np.bincount(vid, V[:, i], n) for i in range(3)], 1) / np.bincount(vid, minlength=n)[:, None]
+    # each face's plane, weighted by its area, summed into the cells of its corners
+    fn = mesh.face_normals
+    p = np.c_[fn, -(fn * V[F[:, 0]]).sum(1)]
+    Q = np.zeros((n, 4, 4))
+    for a in range(4):
+        for b in range(a, 4):
+            k = mesh.area_faces * p[:, a] * p[:, b]
+            Q[:, a, b] = Q[:, b, a] = sum(np.bincount(vid[F[:, j]], k, n) for j in range(3))
+    # where the planes leave a direction free (a flat patch), the cell's mean holds the vertex
+    reg = 1e-3 * np.trace(Q[:, :3, :3], axis1=1, axis2=2)[:, None] + 1e-9
+    x = np.linalg.solve(Q[:, :3, :3] + reg[:, :, None] * np.eye(3), (reg * mean - Q[:, :3, 3])[:, :, None])[:, :, 0]
+    far = np.linalg.norm(x - mean, axis=1) > h
+    x[far] = mean[far]
+    nf = vid[F]
+    nf = nf[(nf[:, 0] != nf[:, 1]) & (nf[:, 1] != nf[:, 2]) & (nf[:, 0] != nf[:, 2])]
+    nf = nf[np.sort(np.unique(np.sort(nf, axis=1), axis=0, return_index=True)[1])]
+    used, nf = np.unique(nf, return_inverse=True)
+    return trimesh.Trimesh(x[used], nf.reshape(-1, 3), process=False)
 
 
 def strap_note(path_low, z_rosette):

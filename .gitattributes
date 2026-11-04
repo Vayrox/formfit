@@ -1,2 +1,5 @@
 # text files are stored with LF in git and checked out with each system's own line ends
 * text=auto
+# the start files keep the line ends their system needs, whatever the checkout
+*.bat text eol=crlf
+*.command text eol=lf
