@@ -6,6 +6,9 @@ Both are NaN where the hand does not cover the cell. The forearm beyond the scan
 continuing the wrist section (params FOREARM_*), unless the scan has the forearm (P.REAL_FOREARM).
 A right hand (P.MIRROR) is mirrored into a left one here.
 """
+import gc
+import json
+
 import numpy as np
 import trimesh
 from scipy import ndimage
@@ -17,8 +20,23 @@ import params as P
 def load_hand(path=P.SCAN):
     """Largest connected body of the scan in mm (scanners leave small debris)."""
     m = trimesh.load(path, force="mesh")
+    # the bare mesh, one vertex per point: a textured scan stores the points on its texture seams once per side (an
+    # OBJ with a normal per face corner once per face), so its pieces would come apart below; and a PLY keeps its
+    # raw file data with the mesh, which split() would copy into every piece of debris
+    m = trimesh.Trimesh(m.vertices, m.faces)
     m.apply_scale(P.SCAN_SCALE)
-    return max(m.split(only_watertight=False), key=lambda p: len(p.faces))
+    return largest_body(m)
+
+
+def largest_body(m):
+    """The body with the most faces; the other pieces are freed at once. A trimesh mesh and its visuals point at
+    each other, so Python frees a mesh only in a collection: with a scan of millions of triangles, the copies left
+    over would hold gigabytes while the process goes on."""
+    parts = m.split(only_watertight=False)
+    body = max(parts, key=lambda p: len(p.faces))
+    del parts
+    gc.collect()
+    return body
 
 
 def _open_edges(m):
@@ -216,12 +234,20 @@ def wrist_section(hand, origin, R, x=0.6):
     return max(loops, key=len)
 
 
+def outline_centre(ring):
+    """Centre of a closed outline, weighted by its length: a section has a point wherever it cuts a mesh edge, so
+    the mean of its points moves toward where the mesh is finer (a palm scanned twice over), this one does not."""
+    b = np.roll(ring, -1, axis=0)
+    seg = np.linalg.norm(b - ring, axis=1)
+    return ((ring + b) / 2 * seg[:, None]).sum(0) / seg.sum()
+
+
 def forearm_fields(section, lo, hi):
     """Continue the wrist section up the forearm: at x < 0 the outline is the wrist outline scaled about its
     centroid by 1 + FOREARM_GROWTH * t across and over the back, by 1 + FOREARM_DROP * t below the centroid
     (t = -x / FOREARM_LEN, at most 1). Fills lo/hi in place for x <= 0."""
     xs, ys = grid_axes()
-    c = section.mean(0)
+    c = outline_centre(section)
     rel = section - c
     palm = rel[:, 1] < 0
     for i, x in enumerate(xs):
@@ -248,17 +274,27 @@ def _ring_z_at(ring, y):
     return z.min(), z.max()
 
 
+def field_key(path):
+    """The profile values the heightfields depend on. formfit.py rewrites the profile with the joint height and the
+    thumb rest after stage 2; neither enters the fields, so the cache stays good (a dense scan takes minutes)."""
+    return json.dumps([str(path), P.SCAN_SCALE, P.PATCH_HOLES, P.FRAME, list(P.SCAN_DORSAL), P.PROFILE.get("proximal"),
+                       P.MIRROR, P.REAL_FOREARM, list(P.X_RANGE), list(P.Y_RANGE), P.FOREARM_GROWTH, P.FOREARM_DROP])
+
+
 def build(path=P.SCAN, cache=True):
-    """Hand frame + heightfields (cached in work/)."""
+    """Hand frame + heightfields (cached in work/ for the scan, code and profile values they came from)."""
     P.WORK.mkdir(parents=True, exist_ok=True)
     f = P.WORK / "fields.npz"
-    sources = [path, P.ROOT / "cad" / "params.py", P.ROOT / "cad" / "hand.py"] + [P.PROFILE_FILE] * bool(P.PROFILE_FILE)
+    sources = [path, P.ROOT / "cad" / "params.py", P.ROOT / "cad" / "hand.py"]
+    key = field_key(path)
     if cache and f.exists() and f.stat().st_mtime > max(p.stat().st_mtime for p in sources):
         d = np.load(f)
-        return {k: d[k] for k in d.files}
+        if "key" in d.files and str(d["key"]) == key:
+            return {k: d[k] for k in d.files if k != "key"}
     hand = load_hand(path)
     if P.PATCH_HOLES:
         hand = patch_holes(hand)
+        gc.collect()
     if P.FRAME == "arm":
         # cap_area holds the wrist's tape here; a scan closed by a flat cut on the forearm has no open edges to
         # tell its end, so its profile names the end
@@ -275,7 +311,7 @@ def build(path=P.SCAN, cache=True):
     if not P.REAL_FOREARM:
         lo, hi = forearm_fields(sec, lo, hi)
     out = dict(origin=origin, R=R, lower=lo, upper=hi, section=sec, cap_area=np.array(cap_area))
-    np.savez_compressed(f, **out)
+    np.savez_compressed(f, key=np.array(key), **out)
     return out
 
 

@@ -35,11 +35,21 @@ minutes for it, and have a helper if you can.
 **A 3D scanner**, such as Bambu Lab's S1 or a handheld scanner at a makerspace, gives the most accurate result.
 Export the finished mesh as STL, OBJ or PLY.
 
+With the **Bambu Lab S1**:
+
+- Scan with infrared light (Infrared Speckle). Bambu Lab rates infrared and the parallel blue lines as safe for
+  scanning people, with no need to close the eyes. Keep the S1's other blue laser modes off people.
+- Leave colour off. The generator only reads the shape, and the scan runs faster without colour.
+- For more detail where the cradle sits, pause and go over the palm with Local Refine Scan, set to the parallel
+  lines.
+- Make the mesh with the Face/Limbs preset, not with 3D Printing: that one makes the mesh watertight and closes the
+  forearm's end. Then export STL or PLY.
+
 **An orthotics or prosthetics workshop, or a hand therapist.** Many of them scan limbs for custom splints. Ask for the
 relaxed hand with 15 cm of forearm as an STL file.
 
-**A phone or tablet app.** Any app works if it exports a mesh as STL, OBJ, PLY or GLB. The generator works out the
-unit itself (mm, cm or m). Examples:
+**A phone or tablet app.** Any app works if it exports a mesh as STL, OBJ, PLY or GLB, with or without colour. The
+generator works out the unit itself (mm, cm or m). Examples:
 
 - [Heges](https://apps.apple.com/us/app/id1382310112) for iPhone and iPad (one-time purchase) scans with the
   front-facing TrueDepth camera or with LiDAR, and exports STL, OBJ and PLY. With the front camera you can scan your

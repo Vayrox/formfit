@@ -1,11 +1,13 @@
 """A made-up hand scan for trying FormFit without a scanner (and for the tests on Windows and macOS).
 
-python examples/demo_hand.py [out.stl] [--side left|right] [--cut [X]] [--unit mm|cm|m]
+python examples/demo_hand.py [out.stl] [--side left|right] [--cut [X]] [--unit mm|cm|m] [--texture]
 
 A relaxed adult hand built from rounded tubes and capsules: 150 mm of forearm that stops open like a real scan, or
 with --cut a hand that ends in a flat cut at the wrist (as the brief's evaluator scan does; formfit then models the
 forearm). --cut X puts the cut X mm along the hand instead (-120: on the forearm, as a closed export would). It comes
 out turned and moved like a scanner's coordinates, in the unit asked for, so formfit has to find everything itself.
+--texture writes it as a colour scan comes (out.obj, .glb or .ply): cut into texture charts, every point on a seam
+stored once per chart.
 """
 import argparse
 import math
@@ -96,6 +98,18 @@ def build(cut=None):
     return m
 
 
+def textured(m, chart=20.0):
+    """The mesh as a colour scanner exports it: cut into texture charts about `chart` mm wide, with the points on
+    their borders stored once per chart, each with the chart's own texture coordinates."""
+    piece = np.unique(np.floor(m.triangles_center / chart).astype(np.int64), axis=0, return_inverse=True)[1].ravel()
+    key, faces = np.unique(piece[:, None] * len(m.vertices) + m.faces, return_inverse=True)
+    n = key // len(m.vertices)
+    side = int(np.ceil(np.sqrt(n.max() + 1)))
+    uv = (np.c_[n % side, n // side] + 0.5) / side
+    return trimesh.Trimesh(m.vertices[key % len(m.vertices)], faces.reshape(-1, 3), process=False,
+                           visual=trimesh.visual.TextureVisuals(uv=uv))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("out", nargs="?", default=str(Path(__file__).with_name("demo_hand.stl")))
@@ -103,6 +117,7 @@ def main():
     ap.add_argument("--cut", nargs="?", const=WRIST_CUT, type=float, metavar="X",
                     help="end in a flat cut: at the wrist, or X mm along the hand")
     ap.add_argument("--unit", choices=("mm", "cm", "m"), default="mm")
+    ap.add_argument("--texture", action="store_true", help="as a colour scan: texture charts with seams")
     a = ap.parse_args()
     m = build(a.cut)
     if a.side == "right":
@@ -113,6 +128,8 @@ def main():
     m.apply_transform(R)
     m.apply_translation([41.0, -12.0, 296.0])
     m.apply_scale({"mm": 1.0, "cm": 0.1, "m": 0.001}[a.unit])
+    if a.texture:
+        m = textured(m, 20.0 * {"mm": 1.0, "cm": 0.1, "m": 0.001}[a.unit])
     m.export(a.out)
     cut = "" if a.cut is None else f", cut flat at x {a.cut:g}"
     print(f"wrote {a.out}: {a.side} hand{cut}, {len(m.faces)} triangles, "

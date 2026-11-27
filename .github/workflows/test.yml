@@ -1,7 +1,7 @@
-# Builds three cradles from made-up hands on Windows and macOS: a left hand with an open forearm (mm), a right hand
-# cut flat at the wrist (metres, forearm from a tape measure), and a left hand closed by a flat cut on the forearm
-# (cm). Then the app's self-test loads its page and the three cradles' previews. The 3MFs are kept as artifacts of the
-# run.
+# Builds four cradles from made-up hands on Windows and macOS: a left hand with an open forearm (mm), a right hand
+# cut flat at the wrist (metres, forearm from a tape measure), a left hand closed by a flat cut on the forearm (cm),
+# and a left hand exported like a colour scan (an OBJ with texture seams). Then the app's self-test loads its page and
+# the cradles' previews. The 3MFs are kept as artifacts of the run.
 name: test
 
 on:
@@ -47,6 +47,10 @@ jobs:
         run: |
           uv run examples/demo_hand.py demo_closed.stl --cut -120 --unit cm
           uv run cad/formfit.py demo_closed.stl --side left --name demo_closed
+      - name: Left hand as a colour scan (OBJ with texture seams)
+        run: |
+          uv run examples/demo_hand.py demo_texture.obj --texture
+          uv run cad/formfit.py demo_texture.obj --side left --name demo_texture
       - name: The app's page and server
         run: uv run cad/app.py --check demo_left.stl
       - uses: actions/upload-artifact@v7

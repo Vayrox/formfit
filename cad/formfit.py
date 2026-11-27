@@ -19,6 +19,7 @@ the wrist: a forearm thicker than the model widens it (FOREARM_GROWTH / DROP); a
 --analyse: print what the scan gives, build nothing.
 """
 import argparse
+import gc
 import json
 import math
 import os
@@ -58,11 +59,17 @@ def read_scan(path, scale=None):
     """The scan's largest body in mm, small holes closed. Without `scale` its size tells the unit: a hand with some
     forearm is 120-450 mm long, so a scan under 1 unit long is in metres, one under 60 in centimetres."""
     m = trimesh.load(path, force="mesh")
+    m = trimesh.Trimesh(m.vertices, m.faces)        # one vertex per point (hand.load_hand says why)
     if scale is None:
         size = float(m.extents.max())
         scale = 1000.0 if size < 1.0 else 10.0 if size < 60.0 else 1.0
     m.apply_scale(scale)
-    return Hd.patch_holes(max(m.split(only_watertight=False), key=lambda p: len(p.faces))), scale
+    body = Hd.largest_body(m)
+    del m
+    hand = Hd.patch_holes(body)
+    del body
+    gc.collect()
+    return hand, scale
 
 
 def forearm_end(hand):
@@ -139,7 +146,7 @@ def hull_perimeter(pts):
 
 def model_tape(section, k, x=FOREARM_AT):
     """Tape measure round the modelled forearm at x (hand.forearm_fields) with FOREARM_GROWTH and DROP times k."""
-    rel = section - section.mean(0)
+    rel = section - Hd.outline_centre(section)
     palm = rel[:, 1] < 0
     t = min(-x, P.FOREARM_LEN) / P.FOREARM_LEN
     s = 1.0 + P.FOREARM_GROWTH * k * t
@@ -377,6 +384,7 @@ def main():
     if a.wrist:
         # the frame doesn't depend on the scale: once more with the one that makes the wrist the caliper's width
         profile, notes = analyse(scan, a.side, notes["unit_scale"] * a.wrist / notes["wrist_width"], a.forearm)
+    gc.collect()            # stage 1's meshes (hand.largest_body says why), before stages 2 and 3 run beside this one
     print("scan:", json.dumps(notes))
     print("profile (stage 1):", json.dumps(profile))
     for w in notes.get("warnings", []):
